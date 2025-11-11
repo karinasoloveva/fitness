@@ -4,17 +4,14 @@ import os
 app = Flask(__name__)
 app.secret_key = os.urandom(24)
 
-# Главная страница (теперь проверяет, зарегистрирован ли пользователь)
+# ------------------- Главная -------------------
 @app.route('/')
 def index():
     if session.get('username'):
-        # Если пользователь зарегистрирован, показываем главную страницу
         return render_template('index.html', username=session['username'])
-    else:
-        # Если нет — перенаправляем на страницу регистрации
-        return redirect(url_for('register'))
+    return redirect(url_for('register'))
 
-# Страница регистрации
+# ------------------- Регистрация -------------------
 @app.route('/register', methods=['GET', 'POST'])
 def register():
     if request.method == 'POST':
@@ -22,45 +19,39 @@ def register():
         email = request.form['email']
         password = request.form['password']
 
-        # Сохраняем данные в сессии
         session['username'] = username
         session['email'] = email
 
-        # После регистрации перенаправляем на главную страницу
         return redirect(url_for('index'))
-
     return render_template('register.html')
 
-# Страница ввода данных пользователя (например, BMR)
+# ------------------- Ввод данных пользователя -------------------
 @app.route('/user_data', methods=['GET', 'POST'])
 def user_data():
-    if request.method == 'POST':
-        age = request.form['age']
-        weight = request.form['weight']
-        height = request.form['height']
-        activity_level = request.form['activity_level']
-
-        session['age'] = age
-        session['weight'] = weight
-        session['height'] = height
-        session['activity_level'] = activity_level
-
-        return redirect(url_for('recommendations'))
-    
-    return render_template('user_data.html')
-
-# Рекомендации (BMR и калории)
-@app.route('/recommendations')
-def recommendations():
-    username = session.get('username')
-    age = session.get('age')
-    weight = session.get('weight')
-    height = session.get('height')
-    activity_level = session.get('activity_level')
-
-    if not username:
+    if not session.get('username'):
         return redirect(url_for('register'))
 
+    if request.method == 'POST':
+        session['age'] = request.form['age']
+        session['weight'] = request.form['weight']
+        session['height'] = request.form['height']
+        session['activity_level'] = request.form['activity_level']
+        return redirect(url_for('recommendations'))
+
+    return render_template('user_data.html')
+
+# ------------------- Рекомендации по калориям -------------------
+@app.route('/recommendations')
+def recommendations():
+    if not session.get('username'):
+        return redirect(url_for('register'))
+
+    age = int(session.get('age', 25))
+    weight = float(session.get('weight', 60))
+    height = float(session.get('height', 165))
+    activity_level = session.get('activity_level', 'medium')
+
+    # Множитель активности
     if activity_level == 'low':
         multiplier = 1.2
     elif activity_level == 'medium':
@@ -70,26 +61,30 @@ def recommendations():
     else:
         multiplier = 1.4
 
-    if int(age) < 30:
-        bmr = 15.3 * float(weight) + 679
-    elif 30 <= int(age) < 60:
-        bmr = 11.6 * float(weight) + 879
+    # Рассчет BMR
+    if age < 30:
+        bmr = 15.3 * weight + 679
+    elif 30 <= age < 60:
+        bmr = 11.6 * weight + 879
     else:
-        bmr = 13.5 * float(weight) + 487
+        bmr = 13.5 * weight + 487
 
     calories_needed = bmr * multiplier
+    return render_template('recommendations.html', username=session['username'], calories_needed=int(calories_needed))
 
-    return render_template('recommendations.html', username=username, calories_needed=calories_needed)
-
-# Страница с советами и калькулятором
+# ------------------- Совет и калькулятор -------------------
 @app.route('/advice_and_calculator')
 def advice_and_calculator():
+    if not session.get('username'):
+        return redirect(url_for('register'))
     return render_template('advice_and_calculator.html')
 
-# Страница рецептов
+# ------------------- Рецепты -------------------
 @app.route('/recipes')
 def recipes():
-    # Пример 50 рецептов
+    if not session.get('username'):
+        return redirect(url_for('register'))
+
     recipes_list = []
     for i in range(1, 51):
         recipes_list.append({
@@ -100,9 +95,11 @@ def recipes():
         })
     return render_template('recipes.html', recipes=recipes_list)
 
-# Избранные рецепты
+# ------------------- Избранные рецепты -------------------
 @app.route('/favorites')
 def favorites():
+    if not session.get('username'):
+        return redirect(url_for('register'))
     favorite_recipes = session.get('favorites', [])
     return render_template('favorites.html', favorite_recipes=favorite_recipes)
 
@@ -124,16 +121,34 @@ def remove_from_favorites():
     session.modified = True
     return redirect(url_for('favorites'))
 
-# Выход
+# ------------------- Прогресс -------------------
+@app.route('/progress')
+def progress():
+    if not session.get('username'):
+        return redirect(url_for('register'))
+    progress_list = session.get('progress', [])
+    return render_template('progress.html', progress_list=progress_list)
+
+@app.route('/save_progress', methods=['POST'])
+def save_progress():
+    if 'progress' not in session:
+        session['progress'] = []
+
+    data = {
+        'weight': request.form['weight'],
+        'steps': request.form['steps'],
+        'mood': request.form['mood']
+    }
+    session['progress'].append(data)
+    session.modified = True
+    return redirect(url_for('progress'))
+
+# ------------------- Выход -------------------
 @app.route('/logout')
 def logout():
     session.clear()
     return redirect(url_for('register'))
 
-@app.route('/progress')
-def progress():
-    return render_template('progress.html')
-
-
+# ------------------- Запуск -------------------
 if __name__ == '__main__':
     app.run(debug=True)
